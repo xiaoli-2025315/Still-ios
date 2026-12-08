@@ -50,6 +50,12 @@ final class PetEngine: ObservableObject {
     static let 外部动作通知 = Notification.Name("still.chat.action")
     private var 动作监听: NSObjectProtocol?
 
+    /// ★ 2026-12-09：改名同理 —— CatTalk / GuideState 拿不到 engine 引用，
+    ///   广播出去，由 AppCore.shared.engine 这一份收到后走 setName 唯一入口。
+    ///   ★ 不是 PetEngine.shared（没有这个单例！），视图观察的是 AppCore.shared.engine。
+    static let 改名通知 = Notification.Name("still.pet.name")
+    private var 改名监听: NSObjectProtocol?
+
     /// 给 CatTalk 用：不着名字，广播出去，主页的 engine 收到就演。
     /// ★ 同时写一份「共享动作」给圆窗/画中画读——三处同步，8 秒过期自动回默认。
     private static var 共享动作名: String? = nil
@@ -62,6 +68,14 @@ final class PetEngine: ObservableObject {
         共享动作截止 = Date().addingTimeInterval(共享动作时长)
         NotificationCenter.default.post(name: 外部动作通知, object: nil,
                                         userInfo: ["动作": n])
+    }
+
+    /// 给 CatTalk / GuideState 用：它们没有 engine 引用，把新名字广播出去。
+    /// ★ 主线程调用；engine 实例收到后走 setName（唯一落盘入口，写 PetName + 快照）。
+    static func 广播改名(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        NotificationCenter.default.post(name: 改名通知, object: nil, userInfo: ["名字": n])
     }
 
     /// 圆窗/画中画读当前该演的动作；过期返回 nil（调用方回默认）。只读不消费。
@@ -131,10 +145,17 @@ final class PetEngine: ObservableObject {
             guard let n = note.userInfo?["动作"] as? String else { return }
             Task { @MainActor in self?.请求外部动作(n) }
         }
+        // ★ 2026-12-09：聊天/引导改名的广播 → 走唯一入口 setName，catName 当场发布。
+        改名监听 = NotificationCenter.default.addObserver(
+            forName: PetEngine.改名通知, object: nil, queue: .main) { [weak self] note in
+            guard let n = note.userInfo?["名字"] as? String else { return }
+            Task { @MainActor in self?.setName(n) }
+        }
     }
 
     deinit {
         if let 动作监听 { NotificationCenter.default.removeObserver(动作监听) }
+        if let 改名监听 { NotificationCenter.default.removeObserver(改名监听) }
     }
 
     func start() {

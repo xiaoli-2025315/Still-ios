@@ -168,7 +168,8 @@ struct MainHomeView: View {
     @ObservedObject private var pip = AppCore.shared.pip
     @ObservedObject private var feed = AppCore.shared.feed
     /// ★ 2026-12-09：问它那个小框标题跟着角色名当场换。
-    @ObservedObject private var petEngine = PetEngine.shared
+    /// ★ 复用上面 core 那份唯一引擎（没有 PetEngine.shared 这个单例）。
+    @ObservedObject private var petEngine = AppCore.shared.engine
 
     @Environment(\.scenePhase) private var scenePhase
 

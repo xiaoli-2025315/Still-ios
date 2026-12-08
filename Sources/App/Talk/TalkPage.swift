@@ -54,7 +54,8 @@ struct TalkPage: View {
 
     @ObservedObject private var focus = TalkFocus.shared
     /// ★ 2026-12-09：名字改了要当场换标题，读引擎那份已发布的猫名。
-    @ObservedObject private var petEngine = PetEngine.shared
+    /// ★ 全 App 唯一引擎实例是 AppCore.shared.engine（没有 PetEngine.shared 这个单例）。
+    @ObservedObject private var petEngine = AppCore.shared.engine
 
     // ★ 2026-11-24：键盘真实高度 —— fullScreenCover 里 safeAreaInset 不顶键盘，自己按高度抬输入条
     @ObservedObject private var kb = KeyboardHeight.shared

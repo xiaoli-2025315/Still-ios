@@ -24,13 +24,13 @@ import UIKit
 //   这里是钉在页面结构里的，跟 tab 栏同一层，不乱跑。
 
 @MainActor
-@MainActor
 struct HomeComposer: View {
 
     /// 键盘到底起来没有 —— 只用来显示那行兜底提示，更新很稀（开/合）
     @ObservedObject private var focus = TalkFocus.shared
     /// ★ 2026-12-09：Siri 那行提示也跟着引擎里的名字当场换。
-    @ObservedObject private var petEngine = PetEngine.shared
+    /// ★ 全 App 唯一引擎实例是 AppCore.shared.engine（没有 PetEngine.shared 这个单例）。
+    @ObservedObject private var petEngine = AppCore.shared.engine
 
     @State private var text = ""
     /// 外面推这个数 = 再抢一次焦点

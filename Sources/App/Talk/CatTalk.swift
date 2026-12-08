@@ -96,7 +96,7 @@ enum CatTalk {
         var 当前名字 = name
         if let 新名 = stage?.name, !新名.isEmpty {
             await MainActor.run {
-                PetEngine.shared.setName(新名)
+                PetEngine.广播改名(新名)   // engine 收到后走 setName 唯一入口（AppCore.shared.engine）
                 CatBrain.currentCharTitle = 新名   // 设置/面板那行也当场换
             }
             当前名字 = PetName.current

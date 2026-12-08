@@ -371,6 +371,16 @@ final class CatPackStore: ObservableObject {
             .appendingPathComponent(builtinId, isDirectory: true)
         let zip = dir.appendingPathComponent("pack.zip")
 
+        // ★ 2026-12-09：老 iOS 把自带那只的包放在 __builtin 目录下。号归一成
+        //   builtin 后先把旧包复制过来，存量用户不用重新解压，猫不会变。
+        let 旧目录 = docs.appendingPathComponent("cats", isDirectory: true)
+            .appendingPathComponent("__builtin", isDirectory: true)
+        let 旧包 = 旧目录.appendingPathComponent("pack.zip")
+        if !fm.fileExists(atPath: zip.path), fm.fileExists(atPath: 旧包.path) {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? fm.copyItem(at: 旧包, to: zip)
+        }
+
         guard let src = Bundle.main.url(forResource: "builtin_pack", withExtension: "zip") else {
             return nil
         }

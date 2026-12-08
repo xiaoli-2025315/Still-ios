@@ -47,11 +47,14 @@ struct StillCameraPicker: UIViewControllerRepresentable {
 //   顺带，安卓那边本来也有一整个 `TalkActivity`（聊天页）——
 //   这一页正好把它补上，两边对齐。
 
+@MainActor
 struct TalkPage: View {
 
     @Environment(\.dismiss) private var dismiss
 
     @ObservedObject private var focus = TalkFocus.shared
+    /// ★ 2026-12-09：名字改了要当场换标题，读引擎那份已发布的猫名。
+    @ObservedObject private var petEngine = PetEngine.shared
 
     // ★ 2026-11-24：键盘真实高度 —— fullScreenCover 里 safeAreaInset 不顶键盘，自己按高度抬输入条
     @ObservedObject private var kb = KeyboardHeight.shared
@@ -288,7 +291,7 @@ struct TalkPage: View {
 
                 // ★ 2026-11-26：单聊标题显示它真正的名字（引导里起的名字），不再永远写「它」；
                 //   群聊照旧显示群名。PetName 是全工程唯一一份名字，引导答完这句就会跟着刷新。
-                Text(groupTitle.isEmpty ? (CatBrain.group == nil ? PetName.current : "群聊") : groupTitle)
+                Text(groupTitle.isEmpty ? (CatBrain.group == nil ? petEngine.catName : "群聊") : groupTitle)
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Tw.gray900)
                     .lineLimit(1)

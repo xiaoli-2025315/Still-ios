@@ -15,7 +15,15 @@ enum AgentStore {
     /// 这只角色选的 Agent。没选过 → 默认（老角色、存量都不受影响）。
     static func of(_ id: String) -> String {
         if id.isEmpty { return `default` }
-        return UserDefaults.standard.string(forKey: prefix + id) ?? `default`
+        let key = prefix + id
+        if let s = UserDefaults.standard.string(forKey: key), !s.isEmpty { return s }
+        // ★ 2026-12-09：老 iOS 把内置那只的脑子存在 __builtin 名下。
+        //   号归一成 builtin 后先读旧钥匙，存量用户选过的脑子不丢。
+        if id == "builtin",
+           let old = UserDefaults.standard.string(forKey: prefix + "__builtin"), !old.isEmpty {
+            return old
+        }
+        return `default`
     }
 
     /// 记住选择。传空或 "hermes" = 回默认。

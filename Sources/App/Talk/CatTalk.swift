@@ -91,6 +91,16 @@ enum CatTalk {
         } else {
             stage = await CatBrain.replyFromCloud(to: m, catName: name)
         }
+        // ★ 2026-12-09：角色名＝它的名字。台子说改了，就走唯一入口写两份状态，
+        //   后面这条回话的通知 / 灵动岛也立刻用新名字，不再出现半新半旧。
+        var 当前名字 = name
+        if let 新名 = stage?.name, !新名.isEmpty {
+            await MainActor.run {
+                PetEngine.shared.setName(新名)
+                CatBrain.currentCharTitle = 新名   // 设置/面板那行也当场换
+            }
+            当前名字 = PetName.current
+        }
         // ★ 2026-11-22：台子回话里带了「动作」建议（点名/话题/心情触发），
         //   广播给主页那只去演。没有就什么都不做；老台子没这个键也不受影响。
         if let 动作 = stage?.动作 { await PetEngine.广播动作(动作) }
@@ -110,7 +120,7 @@ enum CatTalk {
         let fromStage = stage.flatMap {
             $0.errorText ?? ($0.reply.isEmpty ? nil : $0.reply)
         }
-        let reply = fromStage ?? CatBrain.reply(to: m, catName: name)
+        let reply = fromStage ?? CatBrain.reply(to: m, catName: 当前名字)
         // 花费小字只从台子返回值带出；没拿到就是 nil，界面不显示。
         if let onFinish {
             await onFinish(stage?.costText)
@@ -143,11 +153,11 @@ enum CatTalk {
             && ((PiPController.shared?.active ?? false)
                 || (UIApplication.shared.applicationState == .active))
         if !onScreen {
-            Notifier.tellReply(reply, catName: name)
+            Notifier.tellReply(reply, catName: 当前名字)
         }
 
         // ④ 灵动岛。没有硬件时 IslandBridge 内部自己会跳过。
-        onMain { IslandBridge.shared.speak(reply: reply, catName: name) }
+        onMain { IslandBridge.shared.speak(reply: reply, catName: 当前名字) }
 
         return reply
     }

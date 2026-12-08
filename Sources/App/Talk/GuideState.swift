@@ -42,7 +42,8 @@ enum GuideState {
         if g.step == STEP_NAME {
             let 名 = 提取名字(用户话)
             if !名.isEmpty {
-                PetName.set(名)
+                // ★ 2026-12-09：走引擎那一个入口，App 状态、Siri、小组件快照一起换。
+                Task { @MainActor in PetEngine.shared.setName(名) }
                 // ★ 2026-11-26：名字同步到台子 —— local_ 新角色当场登记（侧栏/记忆球才
                 //   看得到），老角色改名字。失败不拦引导（本地名字已经落了）。
                 let cid = g.charId

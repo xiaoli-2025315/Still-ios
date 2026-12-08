@@ -57,7 +57,9 @@ enum CatBrain {
     private static let keyPrefix = "still.brain.key."
 
     /// 还没装台子上的猫（用 App 自带那只）时的身份。
-    static let builtinId = "__builtin"
+    /// ★ 2026-12-09：同一只猫只留一个号，跟安卓和服务端都是 builtin。
+    ///   老 iOS 写的 __builtin 只作读旧设置的回退，不再是角色号。
+    static let builtinId = "builtin"
 
     /// **现在用的是哪只猫**（＝钥匙挂在哪把下面）。
     ///
@@ -170,6 +172,8 @@ enum CatBrain {
         /// ★ 2026-11-22：台子建议播哪条动作（点名/话题/心情触发）。
         ///   没有就 nil，老行为一点不变。这是"建议"，播不播由 PetEngine 决定。
         var 动作: String? = nil
+        /// ★ 2026-12-09：角色名＝它的名字。台子在这一轮回包里带来的新名字。
+        var name: String? = nil
     }
 
     // MARK: - 群聊（当前选中的那个群）
@@ -357,6 +361,7 @@ enum CatBrain {
         r.动作 = json["动作"] as? String
         if json["ok"] as? Bool == true {
             if let t = json["reply"] as? String, !t.isEmpty { r.reply = t }
+            if let n = json["name"] as? String, !n.isEmpty { r.name = n }
             r.costText = costText(json)
         } else {
             r.reply = ""

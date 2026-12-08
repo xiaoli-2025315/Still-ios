@@ -167,6 +167,8 @@ struct MainHomeView: View {
     /// 这两个更新很稀（小窗开合、播到哪一段、社区数据），可以观察
     @ObservedObject private var pip = AppCore.shared.pip
     @ObservedObject private var feed = AppCore.shared.feed
+    /// ★ 2026-12-09：问它那个小框标题跟着角色名当场换。
+    @ObservedObject private var petEngine = PetEngine.shared
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -259,7 +261,7 @@ struct MainHomeView: View {
         //     就在**屏幕中间**弹一个跟豆包一样的小框：一个输入框、取消、说。
         //   ★ 用 `alert` 而不是自绘：系统框自带键盘、自带焦点、写完点一下就收，
         //     外观跟豆包那个几乎一致，也不用我们管键盘什么时候起来。
-        .alert("对\(PetName.current)说什么？", isPresented: $quickAsk) {
+        .alert("对\(petEngine.catName)说什么？", isPresented: $quickAsk) {
             TextField("说点什么…", text: $quickText)
             Button("取消", role: .cancel) { quickText = "" }
             Button("说") {

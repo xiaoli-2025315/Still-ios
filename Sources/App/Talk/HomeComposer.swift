@@ -24,10 +24,13 @@ import UIKit
 //   这里是钉在页面结构里的，跟 tab 栏同一层，不乱跑。
 
 @MainActor
+@MainActor
 struct HomeComposer: View {
 
     /// 键盘到底起来没有 —— 只用来显示那行兜底提示，更新很稀（开/合）
     @ObservedObject private var focus = TalkFocus.shared
+    /// ★ 2026-12-09：Siri 那行提示也跟着引擎里的名字当场换。
+    @ObservedObject private var petEngine = PetEngine.shared
 
     @State private var text = ""
     /// 外面推这个数 = 再抢一次焦点
@@ -83,7 +86,7 @@ struct HomeComposer: View {
     /// ★ 跟 Siri 走同一个来源（`PetName.current`）。这行字上写的就是它
     ///   拼短语时用的那个名字 —— 两处各读各的，早晚会出现
     ///   「页面叫你改后的名、Siri 还叫旧的」。
-    private var catName: String { PetName.current }
+    private var catName: String { petEngine.catName }
 
     /// 一行 Siri 的事。★ 为什么只写语音那条、不写打字那条：
     ///   先说一句能马上用上的；说两个他反而不知道先试哪个。

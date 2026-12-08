@@ -128,19 +128,20 @@ struct HerStagePane: View {
                         .onChanged { v in
                             let dx = v.translation.width, dy = v.translation.height
                             if selIdx < 0 {
-                                // 纵向拉超过阈值 → 抓正面那张开始拔出；否则横滑转环。
-                                if pullIdx < 0 && abs(dy) > 14 && abs(dy) > abs(dx) * 1.1 {
+                                // ★ 照抄预览：只有明确下拉(dy>12)才抓正面卡拔出；横滑(|dy|<12)才转环；上滑不选中。
+                                if pullIdx < 0 && dy > 12 && dy > abs(dx) * 1.1 {
                                     pullIdx = frontIndex()
                                 }
-                                if pullIdx >= 0 { pullDy = max(-70, min(90, dy)) }
-                                else { pos = dragStart - Double(dx / gap) }
+                                if pullIdx >= 0 { pullDy = max(0, min(90, dy)) }
+                                else if abs(dy) < 12 { pos = dragStart - Double(dx / gap) }
                             } else if pullIdx == selIdx || abs(dx) < abs(dy) {
                                 pullIdx = selIdx
                                 pullDy = max(-90, min(70, dy))
                             }
                         }
                         .onEnded { _ in
-                            if pullIdx >= 0 && pullDy < -46 && selIdx < 0 {
+                            // ★ 下拉(dy>46)=拔出选中；上滑(dy<-46)=插回。原方向写反了。
+                            if pullIdx >= 0 && pullDy > 46 && selIdx < 0 {
                                 let i = pullIdx; pullIdx = -1; pullDy = 0; flyTo(i); return
                             }
                             if pullIdx == selIdx && pullDy < -46 {
@@ -302,6 +303,38 @@ struct HerStagePane: View {
             .fill(Color.white.opacity(on ? 0.32 : 0.22))
     }
 
+    /// ★ 2026-11-26 照抄预览 Basit 卡面：四色渐变板（k1珊瑚橙/k2深蓝/k3橄榄绿/k4紫），轮换。
+    private func cardColors(_ k: Int) -> [Color] {
+        let p = [
+            [Color(hex: 0xFF8A5B), Color(hex: 0xF2653F), Color(hex: 0xFFB489)],
+            [Color(hex: 0x2F6BFF), Color(hex: 0x0E2A8A), Color(hex: 0x5FA8FF)],
+            [Color(hex: 0xB9CC5A), Color(hex: 0x6E8A22), Color(hex: 0xD9E870)],
+            [Color(hex: 0xC08BFF), Color(hex: 0x7A46D6), Color(hex: 0xF0A8FF)],
+        ]
+        return p[k % p.count]
+    }
+    private func colorFace(_ k: Int, on: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 15, style: .continuous)
+            .fill(LinearGradient(colors: cardColors(k), startPoint: .top, endPoint: .bottom))
+            .opacity(on ? 1 : 0.9)
+    }
+    /// 预览 .orb：虹彩圆环 + 白色高光。
+    private func rainbowOrb() -> some View {
+        ZStack {
+            Circle().fill(AngularGradient(gradient: Gradient(colors: [
+                Color(hex: 0xFFD9A0), Color(hex: 0xFF8A6B), Color(hex: 0xC0F08A),
+                Color(hex: 0x8FD3FF), Color(hex: 0xC9A7FF), Color(hex: 0xFFD9A0)]),
+                center: .center, angle: .degrees(210)))
+            Circle().fill(Color.white.opacity(0.55)).frame(width: 118 * 0.62, height: 118 * 0.62)
+                .offset(x: -118 * 0.18, y: -118 * 0.2)
+            Circle().stroke(Color.white.opacity(0.7), lineWidth: 1)
+                .frame(width: 118 * 0.62, height: 118 * 0.62)
+                .offset(x: -118 * 0.18, y: -118 * 0.2)
+        }
+        .frame(width: 118, height: 118)
+        .opacity(0.72)
+    }
+
     /// 3D 环一张卡的几何（普通函数，避开 @ViewBuilder 里不能写赋值语句的限制）。
     private struct RingGeom {
         var w: Double = 0
@@ -312,6 +345,7 @@ struct HerStagePane: View {
         var picked: Bool = false
         var depth: Double = 1
         var x: CGFloat = 0
+        var extraY: CGFloat = 0
     }
 
     private func ringGeom(_ i: Int) -> RingGeom {
@@ -319,22 +353,22 @@ struct HerStagePane: View {
         let pd = pos * stepDeg
         var g = RingGeom()
         g.ringR = cardW * 1.66
-        // ★ 预览卡环中心在舞台 42%，不是 50%。
-        let centerShift = -stageH * 0.08
+        // ★ 11-27 与安卓同口径实测校准：预览前卡中心在屏高 45.1%，舞台高 1582px ⇒ -3.4%。
+        let centerShift = -stageH * 0.034
         var w = normDeg(slotA[i] - pd)
 
         // ① 选中/拔出：正对、前推、下移、稍大、实体（selS 连续过渡）。
         if i == selIdx && selS > 0 {
             w = normDeg(selW)
-            g.ty = centerShift + 44 * CGFloat(selS)
-            if i == pullIdx { g.ty += pullDy * 0.85 }
+            g.extraY = 44 * CGFloat(selS)
+            if i == pullIdx { g.extraY += pullDy * 0.85 }
             g.sc = 1 + 0.12 * CGFloat(selS)
             g.op = (i == pullIdx) ? 0.88 : 1
             g.picked = true
         }
         // ② 跟手：被抓的卡随手指上下。
         else if i == pullIdx && abs(pullDy) > 0.01 {
-            g.ty = centerShift + pullDy * 0.85
+            g.extraY = pullDy * 0.85
             g.sc = 1 + max(0, pullDy) * 0.0009
             g.op = 0.88
         }
@@ -347,18 +381,20 @@ struct HerStagePane: View {
                 g.ringR = g.ringR * CGFloat(1 - selS)
                     + (cardW * 1.66 * CGFloat(n - 1) / CGFloat(n)) * CGFloat(selS)
             }
-            g.ty = centerShift
             w = normDeg(angle - pd)
             let dim = min(1, max(0, (abs(w) - 30) / 150))
             g.op = (1 - dim * 0.5) * (selIdx >= 0 ? (1 - 0.22 * (1 - abs(w) / 180)) : 1)
         }
         g.depth = cos(w * .pi / 180)
-        // ★ 真透视：CSS perspective 1050px/420 屏 → 393pt 屏约 980pt。
-        //   背面卡缩放 = 1/(1+2R/P) ≈ 0.64，跟预览一致（旧近似 0.44 太小）。
-        let persp: CGFloat = 980
-        let perspectiveScale: CGFloat = 1 / (1 + (2 * g.ringR) * (1 - CGFloat(max(0, g.depth))) / persp)
-        g.sc = g.sc * perspectiveScale
-        g.x = CGFloat(sin(w * .pi / 180)) * g.ringR
+        // ★ 11-27 照预览的单相机投影（和安卓同一套数）：环整体后退 R，
+        //   净深度 = R·cos(w) − R ⇒ 投影比 s = P / (P + R(1−cos w))，P = 1050/176 卡宽。
+        //   卡宽、横坐标、纵向都要乘 s：45°→0.925、90°→0.78、背面→0.64。
+        let persp: CGFloat = cardW * 5.97
+        let s: CGFloat = 1 / (1 + g.ringR * (1 - CGFloat(g.depth)) / persp)
+        g.sc = g.sc * s
+        g.x = CGFloat(sin(w * .pi / 180)) * g.ringR * s
+        // 视点在舞台 44% 高、卡中心 50% ⇒ 缩得越小越往视点线收 6%H；跟手/选中的位移也要投影。
+        g.ty = centerShift + stageH * 0.06 * (s - 1) + g.extraY * s
         g.w = w
         return g
     }
@@ -399,26 +435,26 @@ struct HerStagePane: View {
         let w = g.w
         let kind = i < cardKind.count ? cardKind[i] : 2
 
-        ZStack(alignment: .bottom) {
+        ZStack {
             if kind == 0, let c = slotRoles[i] {
-                glassCard(on: g.picked)
-                if OrbPet.hasFrame(c.id) {
-                    OrbPet(charId: c.id, actName: "sit", width: cardW * 0.92,
-                           playBridge: (i == focus && !g.picked) ? playBridge : nil,
-                           playEnabled: i == focus && sqState == 2)
-                        .frame(width: cardW * 0.92, height: cardH * 0.84)
+                // ★ 照抄预览：彩色渐变卡面 + 虹彩光晕 + 猫 + 顶部名字/形象/底部动作数。
+                colorFace(i % 4, on: g.picked)
+                rainbowOrb().offset(y: cardH * 0.02)
+                OrbPet(charId: c.id, actName: "sit", width: cardW * 0.92,
+                       playBridge: (i == focus && !g.picked) ? playBridge : nil,
+                       playEnabled: i == focus && sqState == 2)
+                    .frame(width: cardW * 0.92, height: cardH * 0.84)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.title).font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white).lineLimit(1)
+                    Text("形象").font(.system(size: 10.5)).foregroundStyle(Color.white.opacity(0.72))
+                    Spacer()
+                    Text("动作 8/11").font(.system(size: 10.5)).foregroundStyle(Color.white.opacity(0.8))
                 }
-                ZStack(alignment: .bottom) {
-                    LinearGradient(colors: [Color.clear, Color(hex: 0x1A1A1E).opacity(0.8)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: cardH * 0.4)
-                    Text(c.title).font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(g.picked ? 1 : 0.82))
-                        .lineLimit(1).padding(.bottom, 8)
-                }
-                .frame(maxWidth: .infinity, alignment: .bottom)
+                .frame(width: cardW, height: cardH, alignment: .topLeading)
+                .padding(EdgeInsets(top: 13, leading: 15, bottom: 13, trailing: 0))
                 .allowsHitTesting(false)
-                if i == focus && OrbPet.hasFrame(c.id) {
+                if i == focus {
                     CardPinchPaintView(active: panel == "pinch" && (sqState == 1 || sqState == 2),
                                        playMode: sqState == 2, tool: sqTool, key: sqKey,
                                        bridge: playBridge,
@@ -439,7 +475,7 @@ struct HerStagePane: View {
         }
         .frame(width: cardW, height: cardH)
         .scaleEffect(g.sc)
-        .rotation3DEffect(.degrees(w), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        .rotation3DEffect(.degrees(w), axis: (x: 0, y: 1, z: 0), perspective: 0.05)
         .offset(x: g.x, y: g.ty)
         .opacity(g.op)
         .zIndex(g.depth + (g.picked ? 100 : 0))

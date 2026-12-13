@@ -66,6 +66,7 @@ enum CatTalk {
                     onStream: (@MainActor (String) -> Void)? = nil,
                     onFinish: (@MainActor (String?) -> Void)? = nil,
                     onFail: (@MainActor (String) -> Void)? = nil,
+                    on轨迹: (@MainActor ([[String: Any]]) -> Void)? = nil,
                     ch: String = "", sp: String = "") async -> String {
         let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = PetName.current
@@ -124,6 +125,10 @@ enum CatTalk {
         // 花费小字只从台子返回值带出；没拿到就是 nil，界面不显示。
         if let onFinish {
             await onFinish(stage?.costText)
+        }
+        // ★ 12-14：执行轨迹（工具调用/说/思考）交给界面挂折叠面板。失败这轮不给。
+        if let on轨迹, stage?.errorText == nil, let steps = stage?.轨迹步骤, !steps.isEmpty {
+            await on轨迹(steps)
         }
 
         if let d = defaults,

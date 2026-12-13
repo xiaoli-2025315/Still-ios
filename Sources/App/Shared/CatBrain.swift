@@ -174,6 +174,15 @@ enum CatBrain {
         var 动作: String? = nil
         /// ★ 2026-12-09：角色名＝它的名字。台子在这一轮回包里带来的新名字。
         var name: String? = nil
+        /// ★ 2026-12-14：这一轮的执行轨迹（每步含 序/说/思考/工具[名,入参,返回]）。
+        ///   只有走了工具链才有；没有就 nil，气泡下不挂折叠面板。
+        var 轨迹步骤: [[String: Any]]? = nil
+    }
+
+    /// 把「轨迹」事件的 data 解析成步骤数组；解析不出来就是 nil（绝不影响回复）。
+    private static func 解轨迹(_ json: [String: Any]) -> [[String: Any]]? {
+        guard let steps = json["步骤"] as? [[String: Any]], !steps.isEmpty else { return nil }
+        return steps
     }
 
     // MARK: - 群聊（当前选中的那个群）
@@ -406,6 +415,7 @@ enum CatBrain {
             var eventLines: [String] = []     // 当前事件攒下的 data 内容
             var full = ""                     // 当前完整回话
             var result: StageReply? = nil
+            var 轨迹暂存: [[String: Any]]? = nil   // ★ 12-14：工具链执行轨迹，等 done 一起交出
 
             for try await b in bytes {
                 if b == 10 {                  // \n
@@ -415,7 +425,7 @@ enum CatBrain {
                     if s.isEmpty {
                         // 空行 = 一个事件到齐（台子每行 `data: {...}\n\n`）。
                         if !eventLines.isEmpty {
-                            let step = apply(lines: eventLines, full: &full)
+                            let step = apply(lines: eventLines, full: &full, 轨迹: &轨迹暂存)
                             for text in step.texts { await onText(text) }
                             if let r = step.result { result = r; break }   // done / err，收工
                             eventLines.removeAll()
@@ -431,7 +441,7 @@ enum CatBrain {
             }
             // 连接被关掉前最后一块可能没跟空行，补一次。
             if result == nil, !eventLines.isEmpty {
-                let step = apply(lines: eventLines, full: &full)
+                let step = apply(lines: eventLines, full: &full, 轨迹: &轨迹暂存)
                 for text in step.texts { await onText(text) }
                 result = step.result
             }
@@ -443,7 +453,8 @@ enum CatBrain {
 
     /// 处理一个事件攒下的 data 行（同步，不跨挂起点）。
     /// 返回更新后的结果：该吐给界面的文本快照，以及是否该收工（done / err）。
-    private static func apply(lines: [String], full: inout String)
+    private static func apply(lines: [String], full: inout String,
+                              轨迹: inout [[String: Any]]?)
         -> (result: StageReply?, texts: [String]) {
         var result: StageReply? = nil
         var texts: [String] = []
@@ -453,6 +464,9 @@ enum CatBrain {
             else { continue }
             let t = j["类型"] as? String ?? ""
             switch t {
+            case "轨迹":
+                // ★ 12-14：工具链执行轨迹，先暂存，done 时并进结果（不是字，不进 full）。
+                轨迹 = 解轨迹(j)
             case "片段":
                 full += (j["字"] as? String) ?? ""
                 texts.append(full)
@@ -463,6 +477,7 @@ enum CatBrain {
                 var r = parse(j, fallbackReply: full)
                 if r.reply.isEmpty { r.reply = full }
                 full = r.reply
+                r.轨迹步骤 = 轨迹
                 texts.append(r.reply)
                 result = r
             case "err":

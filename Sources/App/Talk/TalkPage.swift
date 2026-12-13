@@ -148,6 +148,8 @@ struct TalkPage: View {
         var retryText = ""          // 重试要重发的原话（同一句，不再摆新气泡）
         var rowId: String? = nil    // ★ 2026-11-24：历史气泡对应的记录 id，搜索定位用
         var image: UIImage? = nil   // ★ 2026-11-24 第⑤组：做形象时用户发的白底图
+        /// ★ 12-14：这一轮的执行轨迹，气泡下折叠展示；没有就不显示。
+        var 轨迹: [[String: Any]]? = nil
     }
 
     var body: some View {
@@ -466,6 +468,10 @@ struct TalkPage: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(Tw.gray400)
                 }
+                // ★ 12-14：执行轨迹折叠面板（工具调用/说/思考），默认收起。
+                if !l.mine, let steps = l.轨迹, !steps.isEmpty {
+                    轨迹面板(steps)
+                }
                 // ★ 2026-11-20：台子明说没接这单，才给「重试」（抄 OpenFuse）。
                 //   点了把同一句填回这行重发，忙的时候不许叠。
                 if !l.mine && l.failed {
@@ -483,6 +489,68 @@ struct TalkPage: View {
                 }
             }
             if !l.mine { Spacer(minLength: 40) }
+        }
+    }
+
+    /// ★ 12-14：一条助手回复下的「执行轨迹」折叠面板。默认只露一行摘要，
+    ///   点开显示每一步：模型说的话、思考（有才有）、每次工具调用的名称/入参/返回。
+    ///   全部来自台子真实轨迹，一个字不编。
+    private struct 轨迹面板: View {
+        let steps: [[String: Any]]
+        @State private var 展开 = false
+
+        private var 工具数: Int {
+            steps.reduce(0) { n, s in n + ((s["工具"] as? [[String: Any]])?.count ?? 0) }
+        }
+        private var 摘要: String {
+            工具数 > 0 ? "查了 \(工具数) 步 · 展开看过程" : "展开看它怎么想的"
+        }
+        private var 详情文本: String {
+            var out = ""
+            for (i, s) in steps.enumerated() {
+                let 序 = (s["序"] as? NSNumber)?.intValue ?? i + 1
+                let 说 = (s["说"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let 思考 = (s["思考"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !out.isEmpty { out += "\n" }
+                out += "第\(序)步\n"
+                if !思考.isEmpty { out += "想法：\(思考)\n" }
+                if let 工具 = s["工具"] as? [[String: Any]] {
+                    for t in 工具 {
+                        let 名 = t["名"] as? String ?? "工具"
+                        let 入 = (t["入参"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        out += "· \(名)"
+                        if !入.isEmpty { out += "（\(入)）" }
+                        out += "\n"
+                        let 回 = (t["返回"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !回.isEmpty { out += "  得到：\(回)\n" }
+                    }
+                }
+                if !说.isEmpty { out += "它说：\(说)\n" }
+            }
+            return out.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { 展开.toggle() }
+                } label: {
+                    Text((展开 ? "▾ " : "▸ ") + 摘要)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Tw.gray400)
+                }
+                .buttonStyle(PressStyle(scale: 0.94))
+                if 展开 {
+                    Text(详情文本)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Tw.gray700)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .padding(9)
+                        .background(RoundedRectangle(cornerRadius: Tw.rBubble, style: .continuous)
+                            .fill(Tw.gray200.opacity(0.45)))
+                }
+            }
         }
     }
 
@@ -1751,6 +1819,7 @@ struct TalkPage: View {
             lines[i].text = "（它在想…）"
             lines[i].failed = false
             lines[i].cost = nil
+            lines[i].轨迹 = nil
         } else {
             // 先摆一条空回复，流式收到字就往这条里填（主聊天页边收边显示）。
             let waiting = Line(mine: false, text: "（它在想…）")
@@ -1782,6 +1851,12 @@ struct TalkPage: View {
                     if let cost,
                        let i = lines.firstIndex(where: { $0.id == rid }) {
                         lines[i].cost = cost
+                    }
+                },
+                on轨迹: { steps in
+                    // ★ 12-14：执行轨迹存进这条回复，气泡下挂可折叠面板。
+                    if let i = lines.firstIndex(where: { $0.id == rid }) {
+                        lines[i].轨迹 = steps
                     }
                 },
                 onFail: { _ in

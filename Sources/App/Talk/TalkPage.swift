@@ -470,7 +470,7 @@ struct TalkPage: View {
                 }
                 // ★ 12-14：执行轨迹折叠面板（工具调用/说/思考），默认收起。
                 if !l.mine, let steps = l.轨迹, !steps.isEmpty {
-                    轨迹面板(steps)
+                    轨迹面板(steps: steps)
                 }
                 // ★ 2026-11-20：台子明说没接这单，才给「重试」（抄 OpenFuse）。
                 //   点了把同一句填回这行重发，忙的时候不许叠。
@@ -1853,17 +1853,17 @@ struct TalkPage: View {
                         lines[i].cost = cost
                     }
                 },
-                on轨迹: { steps in
-                    // ★ 12-14：执行轨迹存进这条回复，气泡下挂可折叠面板。
-                    if let i = lines.firstIndex(where: { $0.id == rid }) {
-                        lines[i].轨迹 = steps
-                    }
-                },
                 onFail: { _ in
                     // ★ 只认台子明说的失败。标在这行上，气泡底下才挂「重试」。
                     if let i = lines.firstIndex(where: { $0.id == rid }) {
                         lines[i].failed = true
                         lines[i].retryText = m
+                    }
+                },
+                on轨迹: { steps in
+                    // ★ 12-14：执行轨迹存进这条回复，气泡下挂可折叠面板。
+                    if let i = lines.firstIndex(where: { $0.id == rid }) {
+                        lines[i].轨迹 = steps
                     }
                 },
                 ch: 会话ch, sp: 说话人)

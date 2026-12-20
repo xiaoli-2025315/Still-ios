@@ -168,11 +168,14 @@ struct PackCatView: View {
     /// 现在播的是「哪一只的哪一段」。换猫 / 换动作才重起，见 start()。
     @State private var playingKey = ""
 
-    /// ★ 2026-12-20：新角色展示轮播——静态首帧停 3 秒 + phone/laugh 动态插入。
+    /// ★ 2026-12-20(二)：新角色展示轮播——静态首帧停 3 秒 → 从动态池随机挑一个播一遍 → 回静态 → 再随机挑，循环。
     ///   新角色＝包里真有 laugh 段（老包没有）；且只在主页展示位(actName=sit)启用，
     ///   聊天页按住演挣扎(actName 变别的)走老路径，行为不变。
     @State private var segT: Double = 0        // 当前段已播秒数
-    @State private var loopPos = 0             // 轮播位置：0=静态首帧 1=phone 2=laugh
+    @State private var loopPos = 0             // 轮播位置：0=静态首帧 1=当前随机动态段
+    @State private var 动态池: [String] = []   // 包里真有的动态段（排掉 sit/事件/退役/整片），以后新动作自动进池
+    @State private var 当前动态: String? = nil // 本轮挑中的动态段名
+    @State private var 上一个动态: String? = nil
     private var 新角色播放: Bool {
         actName == "sit" && pack.acts.first(where: { $0.name == "laugh" }) != nil
             && pack.acts.first(where: { $0.name == "phone" }) != nil
@@ -208,9 +211,30 @@ struct PackCatView: View {
         .onChange(of: actName) { start() }
     }
 
-    /// 新角色轮播的三段：静态首帧(sit 第0帧) → 玩手机 → 大笑。
-    private let 轮播名 = ["sit", "phone", "laugh"]
+    /// 新角色轮播：静态首帧(sit 第0帧) → 动态池随机一个 → 回静态，循环。
     private static let 静态停留秒: Double = 3.0
+
+    /// 动态池：包里真有的、可当动态插播的段。排掉 sit（当静态图）/事件动作/退役段/整片。
+    /// 以后新做的动作只要在包里，就自动进这个池，不用改代码。
+    private func 收动态池() -> [String] {
+        let 挡 = ["sit", "inhale", "exhale", "liedown", "wake", "girl10s"]
+        return pack.acts.compactMap { a in
+            if 挡.contains(a.name) { return nil }
+            if a.frames > 200 { return nil }   // 整片约240帧；真实分段都在150帧内
+            return a.name
+        }
+    }
+
+    /// 从动态池随机挑一个；池里不止一个时，尽量不连着挑上一次那个（观感上不像卡住）。
+    private func 随机挑动态() -> String? {
+        guard !动态池.isEmpty else { return nil }
+        var pick = 动态池[Int.random(in: 0..<动态池.count)]
+        if 动态池.count > 1, pick == 上一个动态, let i = 动态池.firstIndex(of: pick) {
+            pick = 动态池[(i + 1) % 动态池.count]
+        }
+        上一个动态 = pick
+        return pick
+    }
 
     private func start() {
         guard let a = act, a.frames > 0 else { return }
@@ -224,9 +248,14 @@ struct PackCatView: View {
         idx = 0
         segT = 0
         loopPos = 0
-        if 新角色播放, let first = pack.acts.first(where: { $0.name == "sit" }) {
-            // 静态首帧：直接取 sit 第 0 帧（＝整条视频第 0 帧），停 3 秒。
-            img = pack.image(act: first, index: 0)
+        if 新角色播放 {
+            动态池 = 收动态池()
+            上一个动态 = nil
+            当前动态 = 随机挑动态()          // 先挑好本轮动态，静态停满 3 秒后播
+            if let first = pack.acts.first(where: { $0.name == "sit" }) {
+                // 静态首帧：直接取 sit 第 0 帧（＝整条视频第 0 帧），停 3 秒。
+                img = pack.image(act: first, index: 0)
+            }
         } else {
             img = pack.image(act: a, index: 0)   // 老角色：原样从坐立第 0 帧起
         }
@@ -248,35 +277,38 @@ struct PackCatView: View {
         if let f = pack.image(act: a, index: idx) { img = f }
     }
 
-    /// 静态首帧停 3 秒 → phone 播一遍 → laugh 播一遍 → 回静态首帧。
+    /// 静态首帧停 3 秒 → 动态池随机挑一个播一遍 → 回静态 → 再随机挑，循环。
     /// 动态段时长用包里真值（frames/fps），不写死；静态段就是固定的 3 秒。
     private func tick新角色() {
-        guard loopPos < 轮播名.count,
-              let cur = pack.acts.first(where: { $0.name == 轮播名[loopPos] }) else {
-            loopPos = 0; segT = 0; return
-        }
         if loopPos == 0 {
             // 静态首帧：整段固定 sit 第 0 帧，停满 3 秒再切走。
+            guard let sit = pack.acts.first(where: { $0.name == "sit" }) else {
+                loopPos = 0; segT = 0; return
+            }
             if segT >= Self.静态停留秒 {
-                loopPos = 1; segT = 0
-                if let ph = pack.acts.first(where: { $0.name == "phone" }) {
-                    img = pack.image(act: ph, index: 0)
+                当前动态 = 随机挑动态()          // 每轮静态后重新随机挑一个动态
+                loopPos = 1; segT = 0; idx = 0
+                if let d = 当前动态, let a = pack.acts.first(where: { $0.name == d }) {
+                    img = pack.image(act: a, index: 0)
                 }
             } else {
                 segT += 1.0 / 20.0
-                img = pack.image(act: cur, index: 0)
+                img = pack.image(act: sit, index: 0)
             }
             return
         }
-        // 动态段：按真实帧率播一遍（帧数/帧率），播完切下一段（末段回静态首帧）。
+        // 动态段：按真实帧率播一遍（帧数/帧率），播完回静态首帧。
+        guard let name = 当前动态, let cur = pack.acts.first(where: { $0.name == name }) else {
+            loopPos = 0; segT = 0; return
+        }
         let 段秒 = cur.fps > 0 ? Double(cur.frames) / cur.fps : Double(cur.frames) / 20.0
         segT += 1.0 / 20.0
         let frame = min(Int(segT * (cur.fps > 0 ? cur.fps : 20.0)), cur.frames - 1)
         if segT >= 段秒 {
-            let next = (loopPos + 1) % 轮播名.count
-            loopPos = next; segT = 0; idx = 0
-            if let nx = pack.acts.first(where: { $0.name == 轮播名[next] }) {
-                img = pack.image(act: nx, index: 0)
+            // 播完 → 回静态首帧，停 3 秒；下一轮再随机挑。
+            loopPos = 0; segT = 0; idx = 0
+            if let sit = pack.acts.first(where: { $0.name == "sit" }) {
+                img = pack.image(act: sit, index: 0)
             }
         } else if let f = pack.image(act: cur, index: max(0, frame)) {
             img = f

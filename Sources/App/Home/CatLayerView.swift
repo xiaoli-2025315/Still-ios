@@ -168,6 +168,16 @@ struct PackCatView: View {
     /// 现在播的是「哪一只的哪一段」。换猫 / 换动作才重起，见 start()。
     @State private var playingKey = ""
 
+    /// ★ 2026-12-20：新角色展示轮播——静态首帧停 3 秒 + phone/laugh 动态插入。
+    ///   新角色＝包里真有 laugh 段（老包没有）；且只在主页展示位(actName=sit)启用，
+    ///   聊天页按住演挣扎(actName 变别的)走老路径，行为不变。
+    @State private var segT: Double = 0        // 当前段已播秒数
+    @State private var loopPos = 0             // 轮播位置：0=静态首帧 1=phone 2=laugh
+    private var 新角色播放: Bool {
+        actName == "sit" && pack.acts.first(where: { $0.name == "laugh" }) != nil
+            && pack.acts.first(where: { $0.name == "phone" }) != nil
+    }
+
     private var act: CatPack.Act? {
         pack.acts.first(where: { $0.name == actName })
             ?? pack.acts.first(where: { $0.name == "sit" })
@@ -198,26 +208,79 @@ struct PackCatView: View {
         .onChange(of: actName) { start() }
     }
 
+    /// 新角色轮播的三段：静态首帧(sit 第0帧) → 玩手机 → 大笑。
+    private let 轮播名 = ["sit", "phone", "laugh"]
+    private static let 静态停留秒: Double = 3.0
+
     private func start() {
         guard let a = act, a.frames > 0 else { return }
         // ★★★ 换猫看 pack.id、换动作看动作名，两个一起才算「换了一段」。
         //   包里没有 struggle 时（按住 / 松手都退回 sit）key 不变 ⇒ 不重起、不动 idx，
         //   画面不会突然跳回第一帧；那个「抽一下」就是重起造成的。
-        let key = pack.id + "#" + a.name
+        let key = pack.id + "#" + a.name + "#" + (新角色播放 ? "新" : "老")
         if playingKey == key, timer != nil { return }
         stop()
         playingKey = key
         idx = 0
-        img = pack.image(act: a, index: 0)
+        segT = 0
+        loopPos = 0
+        if 新角色播放, let first = pack.acts.first(where: { $0.name == "sit" }) {
+            // 静态首帧：直接取 sit 第 0 帧（＝整条视频第 0 帧），停 3 秒。
+            img = pack.image(act: first, index: 0)
+        } else {
+            img = pack.image(act: a, index: 0)   // 老角色：原样从坐立第 0 帧起
+        }
         let t = Timer(timeInterval: 1.0 / 20.0, repeats: true) { _ in
-            Task { @MainActor in
-                guard let a2 = act, a2.frames > 0 else { return }
-                idx = (idx + 1) % a2.frames
-                if let f = pack.image(act: a2, index: idx) { img = f }
-            }
+            Task { @MainActor in self.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    /// 每个 20fps tick：新角色走三段轮播，老角色走原来的死循环坐立（一行不改）。
+    private func tick() {
+        if 新角色播放 {
+            tick新角色()
+            return
+        }
+        guard let a = act, a.frames > 0 else { return }
+        idx = (idx + 1) % a.frames
+        if let f = pack.image(act: a, index: idx) { img = f }
+    }
+
+    /// 静态首帧停 3 秒 → phone 播一遍 → laugh 播一遍 → 回静态首帧。
+    /// 动态段时长用包里真值（frames/fps），不写死；静态段就是固定的 3 秒。
+    private func tick新角色() {
+        guard loopPos < 轮播名.count,
+              let cur = pack.acts.first(where: { $0.name == 轮播名[loopPos] }) else {
+            loopPos = 0; segT = 0; return
+        }
+        if loopPos == 0 {
+            // 静态首帧：整段固定 sit 第 0 帧，停满 3 秒再切走。
+            if segT >= Self.静态停留秒 {
+                loopPos = 1; segT = 0
+                if let ph = pack.acts.first(where: { $0.name == "phone" }) {
+                    img = pack.image(act: ph, index: 0)
+                }
+            } else {
+                segT += 1.0 / 20.0
+                img = pack.image(act: cur, index: 0)
+            }
+            return
+        }
+        // 动态段：按真实帧率播一遍（帧数/帧率），播完切下一段（末段回静态首帧）。
+        let 段秒 = cur.fps > 0 ? Double(cur.frames) / cur.fps : Double(cur.frames) / 20.0
+        segT += 1.0 / 20.0
+        let frame = min(Int(segT * (cur.fps > 0 ? cur.fps : 20.0)), cur.frames - 1)
+        if segT >= 段秒 {
+            let next = (loopPos + 1) % 轮播名.count
+            loopPos = next; segT = 0; idx = 0
+            if let nx = pack.acts.first(where: { $0.name == 轮播名[next] }) {
+                img = pack.image(act: nx, index: 0)
+            }
+        } else if let f = pack.image(act: cur, index: max(0, frame)) {
+            img = f
+        }
     }
 
     private func stop() {

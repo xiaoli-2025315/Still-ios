@@ -417,6 +417,14 @@ final class CatPackStore: ObservableObject {
     /// - Returns: 装好、可以马上用的包；失败抛错。
     /// - 已经有了就直接返回，不重复下 43MB。
     func install(charId: String, force: Bool = false) async throws -> CatPack {
+        var comp = URLComponents(string: ActLab.base + "/api/act/charpack")!
+        comp.queryItems = [URLQueryItem(name: "char", value: charId)]
+        return try await install(charId: charId, force: force, url: comp.url!)
+    }
+
+    /// ★ 2026-12-21：按指定地址下包。激活码兑换拿到的地址是 /api/redeem/pack，
+    ///  不是动作库那个口；落盘位置、坏包校验、切换逻辑跟原来完全一套。
+    func install(charId: String, force: Bool = false, url: URL) async throws -> CatPack {
         if !force, let p = installed(charId) { return p }
 
         let d = dir(of: charId)
@@ -430,9 +438,7 @@ final class CatPackStore: ObservableObject {
             downloading = nil
         }
 
-        var comp = URLComponents(string: ActLab.base + "/api/act/charpack")!
-        comp.queryItems = [URLQueryItem(name: "char", value: charId)]
-        var req = URLRequest(url: comp.url!)
+        var req = URLRequest(url: url)
         req.stillStamp()      // ★ 登录制：贴票
         // 43–63MB，给足时间；不要让它 20 秒就放弃
         req.timeoutInterval = 300

@@ -27,6 +27,11 @@ struct SettingsPage: View {
     // ★ 2026-11-24：「它记住的」已并入记忆球（主页第三格），设置页这行重复入口删掉
     @State private var showDoubao = false      // ★ 2026-11-19：「豆包号」行点开去登录/换号
     @State private var showConnector = false   // ★ 2026-11-24：连接器浮窗（常驻入口）
+    // ★ 2026-12-21：激活码兑换（常驻入口，不加显示条件）
+    @State private var showRedeem = false
+    @State private var redeemCode = ""
+    @State private var redeemNote = ""
+    @State private var redeemBusy = false
     // ★ OTCO 第0步：每只角色单独选 Agent（按 brainCharId 生效，跟大脑那行同一只）
     @State private var showAgent = false
     @State private var agentItems: [AgentStore.Item] = []
@@ -46,6 +51,9 @@ struct SettingsPage: View {
                     divider()
                     // ★ 2026-11-24 连接器（常驻入口）：填 Key / 绑豆包，让 AI 真能调外部 API
                     row("连接器", "", tappable: true) { showConnector = true }
+                    divider()
+                    // ★ 2026-12-21：直播抽奖送的码在这儿换（常驻入口）
+                    row("激活码兑换", redeemNote, tappable: true) { showRedeem = true }
                     divider()
                     // ★ 2026-11-24（他定的整套改造）：删「大脑」「把这只派给别人」两行。
                     //   · 大脑＝过时空壳（悬浮/聊天早不走它，用下面「用哪个脑子想」选）；
@@ -135,6 +143,10 @@ struct SettingsPage: View {
         // ★ 2026-11-24 连接器浮窗
         .sheet(isPresented: $showConnector) {
             ConnectorSheet()
+        }
+        // ★ 2026-12-21 激活码兑换
+        .sheet(isPresented: $showRedeem) {
+            redeemSheet.presentationDetents([.medium])
         }
         // ★ OTCO：这只用哪个脑子想 —— 从台子拉真实列表，选中即改（选不了的不显示假项）
         .sheet(isPresented: $showAgent) {
@@ -317,6 +329,73 @@ struct SettingsPage: View {
         let head = p.prefix(3)
         let tail = p.suffix(4)
         return "\(head)****\(tail)"
+    }
+
+    // MARK: - 激活码兑换
+
+    private var redeemSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("贴进直播抽奖送你的那串码")
+                    .font(.system(size: 17, weight: .bold))
+                Text("换好会自动建好角色、设好名字，并把做好的形象放进手机里。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Cfg.Palette.faint)
+
+                TextField("STILL-XXXX-XXXX-XXXX", text: $redeemCode)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .padding(12)
+                    .background(Tw.gray100)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                Button {
+                    Task { await 兑换() }
+                } label: {
+                    Text(redeemBusy ? "正在换…" : "兑换")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Tw.accent)
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(redeemBusy || redeemCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if !redeemNote.isEmpty {
+                    Text(redeemNote)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Cfg.Palette.faint)
+                }
+                Spacer()
+            }
+            .padding(20)
+            .navigationTitle("激活码兑换")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    /// 兑换整条链：换码 → 下包 → 设名字 → 切过去。全部做完才算成功。
+    @MainActor
+    private func 兑换() async {
+        redeemBusy = true
+        defer { redeemBusy = false }
+        do {
+            let r = try await StillRedeem.兑换(redeemCode)
+            guard let u = URL(string: ActLab.base + r.包地址) else {
+                throw StillRedeem.兑换失败(说明: "包地址不对")
+            }
+            let pack = try await CatPackStore.shared.install(charId: r.角色号, force: true, url: u)
+            PetName.set(r.名字.isEmpty ? r.角色号 : r.名字)
+            CatPackStore.shared.use(pack)
+            redeemNote = "换好了，\(r.名字.isEmpty ? "新伙伴" : r.名字)已经在你手机里"
+            redeemCode = ""
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            showRedeem = false
+        } catch {
+            redeemNote = "没换成：\(error.localizedDescription)"
+        }
     }
 
     // MARK: - 连接大脑

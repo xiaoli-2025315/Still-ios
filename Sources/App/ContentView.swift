@@ -49,21 +49,22 @@ struct ContentView: View {
     @ObservedObject private var auth = StillAuth.shared
     /// 手里那张票问过台子了没有 —— 没问过之前别闪一下登录页。
     @State private var checked = false
-    /// 启动页播完了没有 —— 未登录先走「狸图标 + 狸好！」再进 LoginView，已登录直接进主界面。
+    /// 启动页播完了没有 —— 每次打开都先播「狸图标 + 狸好！」，播完再按登录态分流。
     @State private var splashDone = false
 
     var body: some View {
         Group {
-            if !checked {
-                // 只在冷启动的头一两百毫秒出现：背景色＋一个转圈，不要白屏。
+            if !splashDone {
+                // 每次打开 App 的第一屏：白底 + 狸图标 +「狸好！」，播完由 onDone 分流。
+                LiSplashView { splashDone = true }
+            } else if !checked {
+                // 票据还在恢复（极少出现，通常启动页播完前就好了）先垫一下，不闪登录页。
                 ZStack {
                     Cfg.Palette.bg.ignoresSafeArea()
                     ProgressView().tint(Cfg.Palette.faint)
                 }
             } else if auth.signedIn {
                 MainHomeView()
-            } else if !splashDone {
-                LiSplashView { splashDone = true }
             } else {
                 LoginView()
             }

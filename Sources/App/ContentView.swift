@@ -49,6 +49,8 @@ struct ContentView: View {
     @ObservedObject private var auth = StillAuth.shared
     /// 手里那张票问过台子了没有 —— 没问过之前别闪一下登录页。
     @State private var checked = false
+    /// 启动页播完了没有 —— 未登录先走「狸图标 + 狸好！」再进 LoginView，已登录直接进主界面。
+    @State private var splashDone = false
 
     var body: some View {
         Group {
@@ -60,6 +62,8 @@ struct ContentView: View {
                 }
             } else if auth.signedIn {
                 MainHomeView()
+            } else if !splashDone {
+                LiSplashView { splashDone = true }
             } else {
                 LoginView()
             }
@@ -90,6 +94,71 @@ enum IslandProbe {
             IslandBridge.shared.enter(roomName: "它在这儿")
             try? await Task.sleep(nanoseconds: 30_000_000_000)
             IslandBridge.shared.leave()
+        }
+    }
+}
+
+// MARK: - 启动页（对齐安卓 DoubaoEntryActivity / 启动流程_狸_雏形.html）
+//
+// 打开先亮「狸」三猫图标（白底），下方浮出小小的「狸好！」，停留片刻后进 LoginView。
+// 时间轴（秒）：0.0–0.2 纯白 · 0.2–0.9 图标淡入 · 0.9–1.35 文字淡入 · 1.35–2.0 停留 · 2.0–2.45 淡出
+struct LiSplashView: View {
+    var onDone: () -> Void
+
+    @State private var iconOpacity: Double = 0
+    @State private var iconScale: CGFloat = 0.94
+    @State private var wordOpacity: Double = 0
+    @State private var wordY: CGFloat = 6
+    @State private var pageOpacity: Double = 1
+
+    private var iconImage: UIImage? {
+        guard let url = Bundle.main.url(forResource: "li_splash", withExtension: "png"),
+              let img = UIImage(contentsOfFile: url.path) else { return nil }
+        return img
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let size = min(g.size.width * 0.64, 260)
+            ZStack {
+                Color.white.ignoresSafeArea()
+                VStack(spacing: 0) {
+                    if let img = iconImage {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: size, height: size)
+                            .opacity(iconOpacity)
+                            .scaleEffect(iconScale)
+                    }
+                    Text("狸好！")
+                        .font(.system(size: 20, weight: .regular))
+                        .foregroundColor(Color(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255))
+                        .tracking(3)
+                        .padding(.top, 20)
+                        .opacity(wordOpacity)
+                        .offset(x: 14, y: wordY)
+                }
+            }
+            .opacity(pageOpacity)
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            withAnimation(.easeInOut(duration: 0.7)) {
+                iconOpacity = 1
+                iconScale = 1
+            }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            withAnimation(.easeInOut(duration: 0.45)) {
+                wordOpacity = 1
+                wordY = 0
+            }
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            withAnimation(.easeInOut(duration: 0.45)) {
+                pageOpacity = 0
+            }
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            onDone()
         }
     }
 }
